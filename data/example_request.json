@@ -1,0 +1,7 @@
+{
+  "question": "Заказ должны были привезти вчера. Где он и когда его ждать?",
+  "request_date": "2026-12-14",
+  "planned_delivery_date": "2026-12-13",
+  "status": "Передан перевозчику",
+  "confirmed_delivery_date": null
+}
