@@ -1,4 +1,4 @@
-"""Поиск применимого учебного правила по фактам обращения."""
+"""Проверка фактов обращения и BM25-поиск применимых правил."""
 
 import json
 from pathlib import Path
@@ -11,9 +11,11 @@ from app.models import (
     DeliveryContext,
     DeliveryRequest,
     InstructionBook,
+    InstructionFragment,
     InstructionRule,
     ManualReview,
 )
+from app.search import RELATIVE_SCORE, TOP_K, WEAK_SCORE, search_rules
 
 RULES_PATH: Path = Path(__file__).resolve().parents[1] / "data" / "instructions.json"
 
@@ -41,13 +43,18 @@ def build_context(raw_request: object, instructions: InstructionBook) -> Context
             detail = f"Проверьте поля {', '.join(invalid_fields)}."
         return ManualReview(reason="invalid_input", detail=detail)
 
-    if request.planned_delivery_date >= request.request_date:
+    if (request.status is None) != (request.planned_delivery_date is None):
         return ManualReview(
-            reason="delay_not_confirmed",
-            detail="Плановая дата ещё не прошла на дату обращения.",
+            reason="invalid_input",
+            detail="Передайте статус и плановую дату вместе или отметьте отсутствие карточки.",
         )
 
     if request.confirmed_delivery_date is not None:
+        if request.planned_delivery_date is None:
+            return ManualReview(
+                reason="invalid_input",
+                detail="Передайте плановую дату вместе с подтверждённой новой датой.",
+            )
         if request.confirmed_delivery_date <= request.planned_delivery_date:
             return ManualReview(
                 reason="conflicting_dates",
@@ -59,28 +66,85 @@ def build_context(raw_request: object, instructions: InstructionBook) -> Context
                 detail="Подтверждённая новая дата уже прошла на дату обращения.",
             )
 
-    matching_rules: list[InstructionRule] = [
-        rule
-        for rule in instructions.rules
-        if request.status in rule.statuses
-        and rule.has_confirmed_date == (request.confirmed_delivery_date is not None)
-    ]
-    if not matching_rules:
+    supported_statuses: set[str] = {
+        status for rule in instructions.rules for status in (rule.statuses or [])
+    }
+    if request.status is not None and request.status not in supported_statuses:
         return ManualReview(
             reason="no_matching_rule",
-            detail="В учебной инструкции нет правила для статуса и сведений о новой дате.",
-        )
-    if len(matching_rules) > 1:
-        return ManualReview(
-            reason="multiple_matching_rules",
-            detail="Условия обращения подходят сразу к нескольким пунктам инструкции.",
+            detail="Статус карточки отсутствует в учебной инструкции или неоднозначен.",
         )
 
-    rule: InstructionRule = matching_rules[0]
+    overdue: bool | None = (
+        request.planned_delivery_date < request.request_date
+        if request.planned_delivery_date is not None
+        else None
+    )
+    applicable_rules: list[InstructionRule] = [
+        rule
+        for rule in instructions.rules
+        if (rule.statuses is None or request.status in rule.statuses)
+        and (rule.overdue is None or rule.overdue == overdue)
+        and (
+            rule.has_confirmed_date is None
+            or rule.has_confirmed_date == (request.confirmed_delivery_date is not None)
+        )
+    ]
+    applicable_ids: set[str] = {rule.id for rule in applicable_rules}
+    has_date_rules: bool = any(rule.overdue is not None for rule in applicable_rules)
+    query_hint: str = ""
+    if has_date_rules and overdue:
+        query_hint = " задержка доставки срок"
+    elif has_date_rules and request.confirmed_delivery_date is not None:
+        query_hint = " подтверждённая новая дата доставки"
+
+    ranked_rules: list[tuple[InstructionRule, float]] = search_rules(
+        request.question + query_hint, instructions.rules
+    )
+    if request.status is None and ranked_rules and any(
+        rule.statuses is not None and score == ranked_rules[0][1]
+        for rule, score in ranked_rules
+    ):
+        return ManualReview(
+            reason="no_matching_rule",
+            detail="Для найденного правила нужны проверенные сведения карточки заказа.",
+        )
+
+    if request.status is not None and not query_hint:
+        strongest_score: float = next(
+            (score for rule, score in ranked_rules if rule.id in applicable_ids), 0.0
+        )
+        if strongest_score < WEAK_SCORE:
+            query_hint = " статус плановая дата" if has_date_rules else f" {request.status}"
+            ranked_rules = search_rules(request.question + query_hint, instructions.rules)
+
+    applicable_ranked: list[tuple[InstructionRule, float]] = [
+        (rule, score) for rule, score in ranked_rules if rule.id in applicable_ids
+    ]
+    if not applicable_ranked:
+        return ManualReview(
+            reason="no_matching_rule",
+            detail="По вопросу и сведениям карточки не найдено применимых фрагментов инструкции.",
+        )
+    best_rule: InstructionRule
+    best_score: float
+    best_rule, best_score = applicable_ranked[0]
+    if best_rule.requires_manual_review:
+        return ManualReview(reason="outside_scope", detail=best_rule.text)
+
+    matching_rules: list[InstructionRule] = [
+        rule for rule, score in applicable_ranked
+        if score >= best_score * RELATIVE_SCORE and not rule.requires_manual_review
+    ][:TOP_K]
+
+    fragments: list[InstructionFragment] = [
+        InstructionFragment(id=rule.id, title=rule.title, text=rule.text)
+        for rule in matching_rules
+    ]
     context: DeliveryContext = DeliveryContext.model_validate(
         {
             **request.model_dump(),
-            "instruction": rule.text,
+            "instructions": fragments,
         }
     )
-    return ContextReady(rule_id=rule.id, context=context)
+    return ContextReady(context=context)

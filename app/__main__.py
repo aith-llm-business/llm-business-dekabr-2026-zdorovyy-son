@@ -11,7 +11,7 @@ from app.models import ContextResult
 def main() -> None:
     """Читает обращение из JSON и выводит результат сборки."""
     parser: argparse.ArgumentParser = argparse.ArgumentParser(
-        description="Собрать контекст учебного обращения о задержке доставки."
+        description="Собрать контекст учебного обращения о доставке."
     )
     parser.add_argument("request_file", type=Path, help="Путь к JSON-файлу обращения")
     args: argparse.Namespace = parser.parse_args()

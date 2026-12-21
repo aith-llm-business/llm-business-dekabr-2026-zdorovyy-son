@@ -1,20 +1,20 @@
 """Входные данные, учебные правила и результат сборки контекста."""
 
 from datetime import date
-from typing import Literal, TypeAlias
+from typing import Literal, Self, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class DeliveryRequest(BaseModel):
-    """Обезличенный вопрос и проверенные оператором поля карточки."""
+    """Обезличенный вопрос и сведения карточки, если она нужна."""
 
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, pattern=r"\S")
     request_date: date = Field()
-    planned_delivery_date: date = Field()
-    status: str = Field(min_length=1, pattern=r"\S")
+    planned_delivery_date: date | None = Field()
+    status: str | None = Field(min_length=1, pattern=r"\S")
     confirmed_delivery_date: date | None = Field()
 
     @field_validator(
@@ -32,15 +32,23 @@ class DeliveryRequest(BaseModel):
         raise ValueError("Ожидается дата в формате ГГГГ-ММ-ДД")
 
 
-class InstructionRule(BaseModel):
-    """Пункт учебной инструкции с условиями применимости."""
+class InstructionFragment(BaseModel):
+    """Фрагмент базы знаний, готовый для передачи модели."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, pattern=r"\S")
-    statuses: list[str] = Field(min_length=1)
-    has_confirmed_date: bool = Field(strict=True)
+    title: str = Field(min_length=1, pattern=r"\S")
     text: str = Field(min_length=1, pattern=r"\S")
+
+
+class InstructionRule(InstructionFragment):
+    """Фрагмент инструкции с условиями применимости к карточке."""
+
+    statuses: list[str] | None = Field(default=None, min_length=1)
+    overdue: bool | None = Field(default=None, strict=True)
+    has_confirmed_date: bool | None = Field(default=None, strict=True)
+    requires_manual_review: bool = Field(default=False, strict=True)
 
 
 class InstructionBook(BaseModel):
@@ -48,28 +56,33 @@ class InstructionBook(BaseModel):
 
     rules: list[InstructionRule] = Field()
 
+    @model_validator(mode="after")
+    def validate_unique_ids(self) -> Self:
+        """Проверяет однозначность ссылок на фрагменты."""
+        if len({rule.id for rule in self.rules}) != len(self.rules):
+            raise ValueError("Номера фрагментов инструкции должны быть уникальными")
+        return self
+
 
 class DeliveryContext(DeliveryRequest):
-    """Факты обращения и текст применимого пункта инструкции."""
+    """Факты обращения и ранжированные фрагменты учебной инструкции."""
 
-    instruction: str = Field(min_length=1)
+    instructions: list[InstructionFragment] = Field(min_length=1)
 
 
 class ContextReady(BaseModel):
-    """Контекст собран, известен источник учебного правила."""
+    """Контекст собран с источниками найденных правил."""
 
     outcome: Literal["ready"] = Field(default="ready")
-    rule_id: str = Field(min_length=1)
     context: DeliveryContext = Field()
 
 
 ReviewReason: TypeAlias = Literal[
     "invalid_input",
-    "delay_not_confirmed",
     "conflicting_dates",
     "expired_confirmed_date",
     "no_matching_rule",
-    "multiple_matching_rules",
+    "outside_scope",
 ]
 
 
