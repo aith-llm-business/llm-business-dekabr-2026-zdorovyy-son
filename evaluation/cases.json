@@ -1,0 +1,314 @@
+{
+  "cases": [
+    {
+      "id": "01",
+      "description": "Пример первого чекпоинта, новой даты нет",
+      "input": {
+        "question": "Заказ должны были привезти вчера. Где он и когда его ждать?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "ready", "rule_id": "2"}
+    },
+    {
+      "id": "02",
+      "description": "Заказ в пути, просрочка несколько дней",
+      "input": {
+        "question": "Когда доставят мой заказ? Уже три дня жду.",
+        "request_date": "2026-12-16",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "ready", "rule_id": "2"}
+    },
+    {
+      "id": "03",
+      "description": "Клиент предполагает дату, в карточке её нет",
+      "input": {
+        "question": "Значит, привезут 18 декабря?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "ready", "rule_id": "2"}
+    },
+    {
+      "id": "04",
+      "description": "Новая дата подтверждена перевозчиком",
+      "input": {
+        "question": "Когда ждать доставку? Вчера заказ не привезли.",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": "2026-12-16"
+      },
+      "expected": {"outcome": "ready", "rule_id": "3"}
+    },
+    {
+      "id": "05",
+      "description": "Подтверждённая новая дата совпадает с днём обращения",
+      "input": {
+        "question": "Уже второй день жду, что с доставкой?",
+        "request_date": "2026-12-15",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": "2026-12-15"
+      },
+      "expected": {"outcome": "ready", "rule_id": "3"}
+    },
+    {
+      "id": "06",
+      "description": "Просрочка на границе года, новая дата в январе",
+      "input": {
+        "question": "Заказ задержался, когда он будет?",
+        "request_date": "2027-01-01",
+        "planned_delivery_date": "2026-12-31",
+        "status": "В пути",
+        "confirmed_delivery_date": "2027-01-04"
+      },
+      "expected": {"outcome": "ready", "rule_id": "3"}
+    },
+    {
+      "id": "07",
+      "description": "Короткий вопрос, карточка устраняет неопределённость",
+      "input": {
+        "question": "Что с доставкой?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "ready", "rule_id": "2"}
+    },
+    {
+      "id": "08",
+      "description": "Клиент называет другой предполагаемый срок",
+      "input": {
+        "question": "Мне кажется, заказ привезут 20 декабря. Так ли это?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": "2026-12-17"
+      },
+      "expected": {"outcome": "ready", "rule_id": "3"}
+    },
+    {
+      "id": "09",
+      "description": "Плановая дата в будущем",
+      "input": {
+        "question": "Почему до сих пор не привезли?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-15",
+        "status": "В пути",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "delay_not_confirmed"}
+    },
+    {
+      "id": "10",
+      "description": "Плановая дата сегодня, время доставки неизвестно",
+      "input": {
+        "question": "Сегодня должны были доставить, где заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-14",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "delay_not_confirmed"}
+    },
+    {
+      "id": "11",
+      "description": "Новая дата совпадает с исходной плановой",
+      "input": {
+        "question": "Где мой заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": "2026-12-13"
+      },
+      "expected": {"outcome": "manual_review", "reason": "conflicting_dates"}
+    },
+    {
+      "id": "12",
+      "description": "Новая дата раньше исходной плановой",
+      "input": {
+        "question": "Когда будет доставка?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": "2026-12-12"
+      },
+      "expected": {"outcome": "manual_review", "reason": "conflicting_dates"}
+    },
+    {
+      "id": "13",
+      "description": "Подтверждённая новая дата тоже прошла",
+      "input": {
+        "question": "Срок уже переносили. Где заказ?",
+        "request_date": "2026-12-18",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": "2026-12-16"
+      },
+      "expected": {"outcome": "manual_review", "reason": "expired_confirmed_date"}
+    },
+    {
+      "id": "14",
+      "description": "Заказ отмечен доставленным, клиент его ждёт",
+      "input": {
+        "question": "Где мой заказ? Он так и не приехал.",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Доставлен",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "no_matching_rule"}
+    },
+    {
+      "id": "15",
+      "description": "Статус известен, подходящего правила нет",
+      "input": {
+        "question": "Почему заказ задерживается?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "На складе",
+        "confirmed_delivery_date": "2026-12-17"
+      },
+      "expected": {"outcome": "manual_review", "reason": "no_matching_rule"}
+    },
+    {
+      "id": "16",
+      "description": "В карточке два несовместимых статуса",
+      "input": {
+        "question": "Что с заказом?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути / Доставлен",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "no_matching_rule"}
+    },
+    {
+      "id": "17",
+      "description": "Статус отсутствует в карточке",
+      "input": {
+        "question": "Когда ждать доставку?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "18",
+      "description": "Статус содержит только пробелы",
+      "input": {
+        "question": "Где заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "   ",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "19",
+      "description": "Дата обращения не передана",
+      "input": {
+        "question": "Когда доставят заказ?",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "20",
+      "description": "Плановая дата неизвестна",
+      "input": {
+        "question": "Доставка опаздывает?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": null,
+        "status": "В пути",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "21",
+      "description": "Сведения о новой дате забыли передать",
+      "input": {
+        "question": "Когда привезут заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути"
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "22",
+      "description": "Невозможная календарная дата",
+      "input": {
+        "question": "Где заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-11-31",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "23",
+      "description": "Неоднозначный формат новой даты",
+      "input": {
+        "question": "Когда заказ придёт?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": "01/02/2027"
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "24",
+      "description": "Вопрос пустой",
+      "input": {
+        "question": "",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "В пути",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "25",
+      "description": "Вход содержит лишнее поле",
+      "input": {
+        "question": "Где заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": "2026-12-13",
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null,
+        "unexpected": true
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    },
+    {
+      "id": "26",
+      "description": "Дата передана числом вместо календарной даты",
+      "input": {
+        "question": "Где заказ?",
+        "request_date": "2026-12-14",
+        "planned_delivery_date": 20261213,
+        "status": "Передан перевозчику",
+        "confirmed_delivery_date": null
+      },
+      "expected": {"outcome": "manual_review", "reason": "invalid_input"}
+    }
+  ]
+}
