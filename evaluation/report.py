@@ -32,6 +32,11 @@ SENSITIVITY_RATES: dict[str, tuple[Decimal, Decimal]] = {
 }
 
 
+def count_label(number: int | float) -> str:
+    """Форматирует число задач с пробелами между разрядами."""
+    return f"{number:,.0f}".replace(",", " ")
+
+
 def read_runs(path: Path) -> dict[str, list[Run]]:
     """Проверяет полноту и уникальность пар модель–обращение."""
     dataset: EvaluationSet = EvaluationSet.model_validate(json.loads(CASES_PATH.read_text(encoding="utf-8")))
@@ -49,7 +54,7 @@ def read_runs(path: Path) -> dict[str, list[Run]]:
 def write_csv(groups: dict[str, list[Run]], path: Path) -> None:
     """Сохраняет одну строку на запуск с агрегированными расходами."""
     with path.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.writer(file)
+        writer = csv.writer(file, lineterminator="\n")
         writer.writerow(["case_id", "model", "status", "solved", "seconds", "calls",
                          "input_tokens", "output_tokens", "total_tokens", "cost_usd"])
         for runs in groups.values():
@@ -102,7 +107,7 @@ def plot(budgets: dict[str, ApiBudget], server: Server, path: Path) -> None:
     axes.scatter([server.capacity], [server.monthly(server.capacity)], color="#8b2f62", zorder=5)
     for volume, label in [(PILOT, "Пилот"), (server.capacity, "Предел")]:
         axes.axvline(volume, color="#596574", linestyle="--", linewidth=1)
-        axes.text(volume, 0.96, f" {label} · {volume:,}".replace(",", " "), transform=axes.get_xaxis_transform(),
+        axes.text(volume, 0.96, f" {label} · {count_label(volume)}", transform=axes.get_xaxis_transform(),
                   fontsize=10, va="top", ha="left" if volume == PILOT else "right")
     axes.set_xlim(0, maximum)
     axes.set_ylim(0, axes.get_ylim()[1] * 1.12)
@@ -147,7 +152,7 @@ def cost_table(
 ) -> list[str]:
     """Сравнивает все расходы и месячные бюджеты при одинаковой нагрузке."""
     lines: list[str] = [
-        f"## Бюджет на {PILOT:,} решённых задач в месяц", "",
+        f"## Бюджет на {count_label(PILOT)} решённых задач в месяц", "",
         "Все суммы в USD. Платежи за API считаем переменными, фиксированная плата принята равной нулю. "
         "При пропуске стоимости знак ≥ означает нижнюю границу по известным списаниям.", "",
         "| Вариант | Запусков | Решено | Набор, $ | Переменные на задачу, $ | Фиксированные в месяц, $ | Месяц, $ | Полная цена задачи, $ |",
@@ -207,8 +212,8 @@ def comparison(budgets: dict[str, ApiBudget], server: Server, ideal: Server) -> 
         "## Свой сервер и точки пересечения", "",
         f"На одну решённую задачу приходится {server.seconds_per_solution:.3f} с работы станции. "
         f"При {HOURS} ч в месяц, двукратном пике и загрузке до 80% получаем "
-        f"**{server.capacity:,} решений в месяц**. На полной скорости опубликованного теста "
-        f"оценка возрастает до {ideal.capacity:,}.", "",
+        f"**{count_label(server.capacity)} решений в месяц**. На полной скорости опубликованного теста "
+        f"оценка возрастает до {count_label(ideal.capacity)}.", "",
         f"Постоянные расходы — {server.fixed:.2f} $ в месяц, включая "
         f"{HOURS * IDLE_KW * KWH_USD:.2f} $ за электричество в простое. "
         f"Переменные — {server.variable:.8f} $ на решение. "
@@ -223,10 +228,10 @@ def comparison(budgets: dict[str, ApiBudget], server: Server, ideal: Server) -> 
             lines.append(f"| {LABELS[model]} | — | Нет решённых задач | — |")
             continue
         crossing: float | None = server.crossing(budget.unit)
-        threshold: str = f"{crossing:,.0f}" if crossing is not None else "Нет"
+        threshold: str = count_label(crossing) if crossing is not None else "Нет"
         interval: str = "Нет в пределах мощности"
         if crossing is not None and crossing < server.capacity:
-            interval = f"{int(crossing) + 1:,}–{server.capacity:,}"
+            interval = f"{count_label(int(crossing) + 1)}–{count_label(server.capacity)}"
         if budget.missing_costs:
             threshold += " (по известным расходам)"
         lines.append(f"| {LABELS[model]} | {threshold} | {interval} | {budget.unit * server.capacity:.2f} |")
@@ -252,7 +257,7 @@ def example(run: Run, budget: ApiBudget) -> list[str]:
         "Стоимость уже включает кэш и токены рассуждения. BM25 и проверка карточки локальны.", "",
         f"Известные расходы на весь набор — {budget.spend:.8f} $. "
         f"Делим на {budget.solved} решённых задач и получаем {budget.unit:.8f} $ за решение. "
-        f"При {PILOT:,} решениях это {budget.unit * PILOT:.4f} $ в месяц.", "",
+        f"При {count_label(PILOT)} решениях это {budget.unit * PILOT:.4f} $ в месяц.", "",
     ]
 
 
@@ -293,9 +298,25 @@ def main() -> None:
     if server is not None:
         ideal: Server = server_budget(groups[OPEN_MODEL], speed=1.0)
         plot(budgets, server, path.with_name("costs.png"))
+        open_runs: list[Run] = groups[OPEN_MODEL]
+        open_calls: list[Attempt] = [a for run in open_runs for a in run.attempts]
+        if open_calls and all(a.input_tokens is not None and a.output_tokens is not None for a in open_calls):
+            input_sum: int = sum(a.input_tokens or 0 for a in open_calls)
+            output_sum: int = sum(a.output_tokens or 0 for a in open_calls)
+            largest: int = max((a.input_tokens or 0) + (a.output_tokens or 0) for a in open_calls)
+            local: float = sum(run.seconds - sum(a.seconds for a in run.attempts) for run in open_runs)
+            lines.extend([
+                "## Нагрузка открытой модели", "",
+                f"За {len(open_calls)} вызовов получено {input_sum} входных и {output_sum} выходных токенов. "
+                f"Максимальная длина одного вызова с ответом — {largest} токенов. "
+                f"Локальные шаги и паузы заняли {local:.3f} с за весь набор. "
+                f"Делим расчётное время всех попыток и локальных шагов на {budgets[OPEN_MODEL].solved} решений.", "",
+            ])
         lines.extend(comparison(budgets, server, ideal))
     else:
         lines.append("Для открытой модели нет решённых задач. Мощность в решениях и цену решения оценить нельзя.")
+    readme: str = relpath(Path(__file__).resolve().parents[1] / "README.md", path.parent)
+    lines.extend(["", f"[Выбор для пилота]({readme}#решение-для-пилота)."])
     path.with_name("economics.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
